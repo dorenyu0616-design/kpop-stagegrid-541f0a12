@@ -101,15 +101,45 @@ a{color:inherit}
 .stat:active{transform:scale(.96)}
 .stat.done{border-color:transparent; background:var(--grad-btn); color:#fff}
 .stat.done b{color:#fff}
-@media (max-width:420px){
-  .brand-txt b{font-size:15.5px}
-  .brand-txt small{font-size:10px; letter-spacing:.06em}
-  .stat{padding:0 9px; font-size:12px}
+/* v5.2.1: 원탭 공유 버튼 — frosted white, compact, icon-only on narrow phones */
+.stat-share{
+  padding:0 10px; gap:5px;
+  background:rgba(255,255,255,.68);
+  -webkit-backdrop-filter:blur(10px) saturate(1.5); backdrop-filter:blur(10px) saturate(1.5);
+  border-color:rgba(255,255,255,.92);
+  box-shadow:0 4px 12px -8px rgba(15,23,42,.35), inset 0 1px 0 rgba(255,255,255,.95);
+}
+.stat-share svg{flex:none; display:block; width:16px; height:16px}
+.stat-share .sh-t{font-size:12px; font-weight:700; line-height:1}
+.stat-share:active{transform:scale(.94)}
+.brand{flex:0 1 auto; min-width:0}
+.brand-txt{overflow:hidden}
+.brand-txt small{overflow:hidden; text-overflow:ellipsis}
+@media (max-width:560px){
+  .stat-share{padding:0; width:44px; gap:0; justify-content:center}
+  .stat-share .sh-t{display:none}
+}
+@media (max-width:480px){
+  .topbar{padding-left:10px; padding-right:10px; gap:8px}
+  .brand{gap:8px}
+  .brand-mark{width:30px; height:30px; border-radius:8px}
+  .brand-txt b{font-size:14.5px}
+  .brand-txt small{font-size:9.5px; letter-spacing:.05em}
+  .brand-txt small .bt-sub{display:none}
+  .stats{gap:4px}
+  .stat{padding:0 7px; font-size:11.5px}
+  .stat b{font-size:16px}
+  .stat-share{padding:0; width:44px; gap:0}
 }
 @media (max-width:350px){
+  .topbar{padding-left:6px; padding-right:6px; gap:6px}
+  .brand{gap:6px}
+  .brand-mark{width:26px; height:26px; border-radius:7px}
   .brand-txt small{display:none}
-  .stat{padding:0 8px; font-size:11px}
-  .stat b{font-size:15px}
+  .brand-txt b{font-size:13px}
+  .stat{padding:0 5px; font-size:10.5px}
+  .stat b{font-size:14px}
+  .stat-share{padding:0; width:44px; gap:0}
 }
 
 /* ---------- stage / tower (v5.0 수직 8층 유리 사옥) ---------- */
@@ -974,12 +1004,16 @@ textarea{resize:vertical; line-height:1.5}
     <span class="brand-mark" aria-hidden="true"></span>
     <span class="brand-txt">
       <b>K-POP <span class="w-stage">STAGE</span><em>GRID</em></b>
-      <small>EIGHT CH EIGHT CO. · VIRTUAL HQ</small>
+      <small>EIGHT CH EIGHT CO.<span class="bt-sub"> · VIRTUAL HQ</span></small>
     </span>
   </button>
   <div class="stats">
     <button type="button" class="stat" id="statVisit" aria-label="탐험 현황 보기">탐험 <b>1</b>/8</button>
     <button type="button" class="stat" id="statBm" aria-label="저장한 항목 보기">저장 <b>0</b></button>
+    <button type="button" class="stat stat-share" id="statShare" aria-label="공유">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 12v7.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="sh-t">공유</span>
+    </button>
   </div>
 </header>
 
@@ -1543,6 +1577,55 @@ function copyText(text, okMsg){
     if(ok){ toast(okMsg || '복사했어요'); return true; }
     return fallback();
   }catch(e){ return fallback(); }
+}
+/* v5.2.1: 상단 공유 — 설치형(주소창 없는) 화면에서도 한 번에 링크 공유·복사 */
+function sharePageUrl(){
+  var proto = location.protocol, host = (location.hostname || '').toLowerCase();
+  var local = proto !== 'http:' && proto !== 'https:';
+  if(!local){
+    local = !host || host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1' || host === '[::1]' ||
+            /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+            /\.local$/.test(host) || /\.internal$/.test(host);
+  }
+  return local ? 'https://dorenyu0616-design.github.io/kpop-stagegrid-541f0a12/' : (location.origin + location.pathname);
+}
+function copyShareLink(url){
+  function legacy(){
+    try{
+      var ta = document.createElement('textarea');
+      ta.value = url; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      try{ ta.focus(); ta.select(); ta.setSelectionRange(0, url.length); }catch(e){}
+      var ok = false;
+      try{ ok = document.execCommand('copy'); }catch(e){ ok = false; }
+      document.body.removeChild(ta);
+      if(ok){ toast('주소가 복사되었어요!'); return true; }
+    }catch(e){}
+    toast('주소를 복사하지 못했어요 · ' + url);
+    return false;
+  }
+  if(navigator.clipboard && typeof navigator.clipboard.writeText === 'function'){
+    try{
+      return navigator.clipboard.writeText(url).then(function(){ toast('주소가 복사되었어요!'); return true; }, function(){ return legacy(); });
+    }catch(e){ return legacy(); }
+  }
+  return legacy();
+}
+function sharePage(){
+  var url = sharePageUrl();
+  if(navigator.share){
+    try{
+      navigator.share({ title:'K-POP STAGEGRID', text:'EIGHT CH EIGHT CO. · K-POP STAGEGRID', url:url }).then(function(){}, function(err){
+        if(err && err.name === 'AbortError') return;
+        copyShareLink(url);
+      });
+      return;
+    }catch(e){
+      if(e && e.name === 'AbortError') return;
+    }
+  }
+  copyShareLink(url);
 }
 /* 복사 실패 시: 화면의 초안 텍스트를 바로 선택해 두어 사용자가 길게 눌러 복사할 수 있게 한다 */
 function selectNodeText(el){
@@ -3560,6 +3643,8 @@ function bindEvents(){
 
   $('statVisit').addEventListener('click', function(){ openPanel('data'); });
   $('statBm').addEventListener('click', function(){ openPanel('data'); });
+  var statShare = $('statShare');
+  if(statShare) statShare.addEventListener('click', sharePage);
 
   /* panel: clicks */
   $panel.addEventListener('click', function(e){
