@@ -133,8 +133,11 @@ a{color:inherit}
   background-color:var(--bg);
   background-image:radial-gradient(1100px 460px at 50% 0%, rgba(13,142,255,.09), transparent 70%),
                    radial-gradient(900px 420px at 85% 100%, rgba(240,90,155,.09), transparent 70%);
-  touch-action:none; user-select:none; -webkit-user-select:none;
+  touch-action:none; overscroll-behavior:none; user-select:none; -webkit-user-select:none;
+  -webkit-touch-callout:none;
 }
+.stage.dragging{cursor:grabbing}
+.stage.dragging .zone,.stage.dragging .npc{cursor:grabbing}
 #world{position:absolute; left:0; top:0; width:1280px; height:860px; transform-origin:0 0; will-change:transform}
 #zones{position:absolute; inset:0}
 .floor{position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none}
@@ -1259,6 +1262,13 @@ var avTween = null;  /* short whoosh when jumping straight into a room */
 var av = { x:110, y:336 };
 var scale = 1, atWide = false, cam = { x:W/2, y:H/2 }, camShift = 0;
 var lastT = 0;
+/* 손가락/마우스 드래그 팬 (v3.3) */
+var panFollow = true;              /* true = 아바타 자동 추적 카메라 */
+var pan = null;                    /* 현재 드래그 제스처 */
+var panInertia = false;            /* 손을 뗀 뒤 관성 이동 */
+var panVel = { x:0, y:0 };         /* 관성 속도 (월드 px/s) */
+var suppressUntil = 0;             /* 드래그 직후 클릭(=구역 열기) 차단 시각 */
+var PAN_SLOP = 9;                  /* 탭 vs 드래그 판정 (CSS px) */
 
 /* ============================================================
    3. HELPERS
@@ -2672,6 +2682,7 @@ var ZONE_WALK_SPEED = 680;   /* v3.2: 구역 이동 시 복도 걷기 속도 (px
 function goZone(id, opts){
   var z = zoneById(id); if(!z) return;
   opts = opts || {};
+  resumeFollow();
   var hadDetail = !!detail;
   detail = null;
   var sameRoom = (panelZone === id && $panel.classList.contains('open') && !hadDetail);
@@ -2716,6 +2727,7 @@ function goZone(id, opts){
 }
 
 function walkToFloor(wx, wy){
+  resumeFollow();
   closePanel();
   avTween = null;
   var pts = [];
@@ -2742,6 +2754,7 @@ function walkToFloor(wx, wy){
 function hideHint(){ if($hint && !$hint.classList.contains('off')) $hint.classList.add('off'); }
 
 function enterZone(id){
+  resumeFollow();
   path = []; dest = null;
   keys.u = keys.d = keys.l = keys.r = false;
   var was = visited(id);
@@ -2775,8 +2788,48 @@ function layout(){
   } else {
     scale = Math.min(Math.max(vw / 620, vh / 1000), 0.95);
     if(scale < 0.56) scale = 0.56;
-    applyFollowCam(0.016, true);
+    if(panFollow){
+      applyFollowCam(0.016, true);
+    } else {
+      var lc = camClamp(cam.x, cam.y);
+      cam.x = lc.x; cam.y = lc.y;
+      setWorldTransform();
+    }
   }
+}
+
+/* 카메라 좌표(cam)를 월드 경계 안으로 제한.
+   월드보다 화면(가시영역)이 큰 축은 남는 여백 안에서 자유롭게 움직이고,
+   월드보다 작은 축은 가장자리에 26 CSS px 정도의 여유(pad)를 두고 막는다. */
+function camClamp(cx, cy){
+  var vw = $stage.clientWidth, vh = $stage.clientHeight;
+  if(!vw || !vh) return { x:cx, y:cy };
+  var visW = vw / scale, visH = vh / scale;
+  var pad = 26 / scale;
+  function axis(c, vis, full){
+    var half = vis / 2;
+    if(vis <= full + 2 * pad){
+      var a = half - pad, b = full - half + pad;
+      if(a > b) return (a + b) / 2;
+      return clamp(c, a, b);
+    }
+    /* 월드 전체가 화면에 들어옴: 빈 공간 안에서 밀고 당김 */
+    var lo = full - half, hi = half;
+    return clamp(c, lo, hi);
+  }
+  return { x: axis(cx, visW, W), y: axis(cy, visH, H) };
+}
+
+function setWorldTransform(){
+  var vw = $stage.clientWidth, vh = $stage.clientHeight;
+  $world.style.transform = 'translate3d(' + (vw / 2 - cam.x * scale).toFixed(1) + 'px,' + (vh / 2 - cam.y * scale).toFixed(1) + 'px,0) scale(' + scale.toFixed(4) + ')';
+}
+
+/* 아바타 추적 카메라 다시 켜기 (탭 이동·구역 선택·키보드 이동 시) */
+function resumeFollow(){
+  panFollow = true;
+  panInertia = false;
+  panVel.x = 0; panVel.y = 0;
 }
 
 function applyFollowCam(dt, snap){
@@ -2785,15 +2838,14 @@ function applyFollowCam(dt, snap){
   var visW = vw / scale, visH = vh / scale;
   var tx = av.x;
   var ty = av.y + camShift * visH * 0.30;
-  var cx = visW >= W ? W / 2 : clamp(tx, visW / 2, W - visW / 2);
-  var cy = visH >= H ? H / 2 : clamp(ty, visH / 2, H - visH / 2);
-  if(snap){ cam.x = cx; cam.y = cy; }
+  var c = camClamp(tx, ty);
+  if(snap){ cam.x = c.x; cam.y = c.y; }
   else {
     var k = 1 - Math.exp(-dt * 11);
-    cam.x += (cx - cam.x) * k;
-    cam.y += (cy - cam.y) * k;
+    cam.x += (c.x - cam.x) * k;
+    cam.y += (c.y - cam.y) * k;
   }
-  $world.style.transform = 'translate3d(' + (vw / 2 - cam.x * scale).toFixed(1) + 'px,' + (vh / 2 - cam.y * scale).toFixed(1) + 'px,0) scale(' + scale.toFixed(4) + ')';
+  setWorldTransform();
 }
 
 function tick(t){
@@ -2869,7 +2921,23 @@ function tick(t){
   if(!atWide){
     var shiftTarget = panelZone ? 1 : 0;
     camShift += (shiftTarget - camShift) * Math.min(1, dt * 10);
-    applyFollowCam(dt, false);
+    if(panFollow){
+      applyFollowCam(dt, false);
+    } else if(panInertia && !(pan && pan.moved)){
+      /* 손을 뗀 뒤 관성으로 미끄러지듯 이동 */
+      var nx = cam.x + panVel.x * dt;
+      var ny = cam.y + panVel.y * dt;
+      var cc = camClamp(nx, ny);
+      if(cc.x !== nx) panVel.x = 0;
+      if(cc.y !== ny) panVel.y = 0;
+      cam.x = cc.x; cam.y = cc.y;
+      var decay = Math.exp(-dt * 4.2);
+      panVel.x *= decay; panVel.y *= decay;
+      if(Math.sqrt(panVel.x * panVel.x + panVel.y * panVel.y) < 18){
+        panInertia = false; panVel.x = 0; panVel.y = 0;
+      }
+      setWorldTransform();
+    }
   }
   requestAnimationFrame(tick);
 }
@@ -2936,17 +3004,88 @@ function rerenderNews(){
 
 
 function bindEvents(){
-  /* floor click → walk / zone tap */
+  /* 지도 영역: 탭(걷기/구역 열기) vs 드래그(카메라 팬) 구분 */
   $stage.addEventListener('pointerdown', function(e){
     if(e.pointerType === 'mouse' && e.button !== 0) return;
+    if(pan) return;
     var t = e.target;
-    if(t && t.closest && t.closest('.zone, .npc, .minimap')) return;
+    if(t && t.closest && t.closest('.minimap, #panel, .dock')) return;
+    suppressUntil = 0;
+    pan = {
+      id: e.pointerId,
+      sx: e.clientX, sy: e.clientY,
+      camX: cam.x, camY: cam.y,
+      lastX: e.clientX, lastY: e.clientY,
+      lastT: (window.performance && performance.now ? performance.now() : Date.now()),
+      vx: 0, vy: 0,
+      moved: false, blocked: false,
+      floor: !(t && t.closest && t.closest('.zone, .npc'))
+    };
+  });
+
+  function onPanMove(e){
+    if(!pan || e.pointerId !== pan.id) return;
+    var dx = e.clientX - pan.sx, dy = e.clientY - pan.sy;
+    if(!pan.moved){
+      if(Math.sqrt(dx * dx + dy * dy) < PAN_SLOP) return;
+      pan.moved = true;
+      if(atWide){ pan.blocked = true; return; }
+      panFollow = false;
+      panInertia = false;
+      panVel.x = 0; panVel.y = 0;
+      $stage.classList.add('dragging');
+      hideHint();
+    }
+    if(pan.blocked) return;
+    if(e.cancelable) e.preventDefault();
+    var now = (window.performance && performance.now ? performance.now() : Date.now());
+    var dtw = Math.max(1, now - pan.lastT) / 1000;
+    /* 손가락이 움직인 반대 방향으로 카메라가 움직이므로 카메라 속도(=-손가락 속도) */
+    var mdx = -(e.clientX - pan.lastX) / scale;
+    var mdy = -(e.clientY - pan.lastY) / scale;
+    pan.vx = pan.vx * 0.55 + (mdx / dtw) * 0.45;
+    pan.vy = pan.vy * 0.55 + (mdy / dtw) * 0.45;
+    pan.lastX = e.clientX; pan.lastY = e.clientY; pan.lastT = now;
+    var c = camClamp(pan.camX - dx / scale, pan.camY - dy / scale);
+    cam.x = c.x; cam.y = c.y;
+    setWorldTransform();
+  }
+
+  function onPanEnd(e){
+    if(!pan || e.pointerId !== pan.id) return;
+    var p = pan;
+    pan = null;
+    var now = (window.performance && performance.now ? performance.now() : Date.now());
+    if(p.moved){
+      $stage.classList.remove('dragging');
+      suppressUntil = now + 420;
+      if(!p.blocked && e.type === 'pointerup'){
+        var sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+        if(sp > 140){ panVel.x = p.vx; panVel.y = p.vy; panInertia = true; }
+      }
+      return;
+    }
+    /* 드래그가 아닌 탭: 빈 바닥이면 그 자리로 걷기 */
+    if(e.type !== 'pointerup' || !p.floor) return;
     var r = $world.getBoundingClientRect();
     var wx = (e.clientX - r.left) / scale;
     var wy = (e.clientY - r.top) / scale;
     if(wx < 0 || wy < 0 || wx > W || wy > H) return;
     walkToFloor(wx, wy);
-  });
+  }
+
+  window.addEventListener('pointermove', onPanMove, { passive:false });
+  window.addEventListener('pointerup', onPanEnd);
+  window.addEventListener('pointercancel', onPanEnd);
+
+  /* 드래그 후 손을 뗄 때 발생하는 click이 구역을 여는 것을 막는다 */
+  $stage.addEventListener('click', function(e){
+    var now = (window.performance && performance.now ? performance.now() : Date.now());
+    if(now < suppressUntil){
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
 
   $world.addEventListener('click', function(e){
     var el = e.target && e.target.closest ? e.target.closest('[data-zone]') : null;
@@ -3110,6 +3249,7 @@ function bindEvents(){
     e.preventDefault();
     keys[dir] = true;
     avTween = null;
+    resumeFollow();
     if(panelZone) closePanel();
   });
   window.addEventListener('keyup', function(e){
