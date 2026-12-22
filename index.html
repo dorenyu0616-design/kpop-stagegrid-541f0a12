@@ -62,10 +62,10 @@
   }
 }
 *,*::before,*::after{box-sizing:border-box}
-html,body{margin:0;padding:0;height:100%}
-html{-webkit-text-size-adjust:100%}
+html,body{margin:0;padding:0;height:100%; overflow:hidden; overscroll-behavior:none}
+html{-webkit-text-size-adjust:100%; height:100dvh; max-height:100dvh; width:100%; max-width:100vw}
 body{
-  height:100vh; height:100dvh;
+  height:100vh; height:100dvh; max-height:100dvh; width:100%; max-width:100vw;
   display:flex; flex-direction:column;
   overflow:hidden;
   background:var(--bg); color:var(--ink);
@@ -129,7 +129,7 @@ a{color:inherit}
 
 /* ---------- stage / world ---------- */
 .stage{
-  flex:1 1 auto; min-height:0; position:relative; overflow:hidden;
+  flex:1 1 auto; min-height:0; height:100%; max-height:100%; position:relative; overflow:hidden;
   background-color:var(--bg);
   background-image:radial-gradient(1100px 460px at 50% 0%, rgba(13,142,255,.09), transparent 70%),
                    radial-gradient(900px 420px at 85% 100%, rgba(240,90,155,.09), transparent 70%);
@@ -1260,7 +1260,7 @@ var keys = { u:false, d:false, l:false, r:false };
 var path = [], dest = null, moveSpeed = 360;
 var avTween = null;  /* short whoosh when jumping straight into a room */
 var av = { x:110, y:336 };
-var scale = 1, atWide = false, cam = { x:W/2, y:H/2 }, camShift = 0;
+var scale = 1, atWide = false, cam = { x:W/2, y:H/2 };   /* cam.y는 FIXED_CAM_Y로 항상 고정 */
 var lastT = 0;
 /* 손가락/마우스 드래그 팬 (v3.3) */
 var panFollow = true;              /* true = 아바타 자동 추적 카메라 */
@@ -2791,38 +2791,37 @@ function layout(){
     if(panFollow){
       applyFollowCam(0.016, true);
     } else {
-      var lc = camClamp(cam.x, cam.y);
-      cam.x = lc.x; cam.y = lc.y;
+      cam.x = camClampX(cam.x); cam.y = FIXED_CAM_Y;
       setWorldTransform();
     }
   }
 }
 
-/* 카메라 좌표(cam)를 월드 경계 안으로 제한.
-   월드보다 화면(가시영역)이 큰 축은 남는 여백 안에서 자유롭게 움직이고,
-   월드보다 작은 축은 가장자리에 26 CSS px 정도의 여유(pad)를 두고 막는다. */
-function camClamp(cx, cy){
-  var vw = $stage.clientWidth, vh = $stage.clientHeight;
-  if(!vw || !vh) return { x:cx, y:cy };
-  var visW = vw / scale, visH = vh / scale;
+/* 세로(Y) 카메라는 항상 월드 중앙(FIXED_CAM_Y)에 고정 — 헤더와 하단 필 바 사이에
+   세로로 꼭 맞춘 높이. 좌우(X)만 월드 가로 경계 안으로 제한한다.
+   월드보다 화면(가시영역)이 넓으면 남는 여백 안에서만 움직이고,
+   좁으면 가장자리에 26 CSS px 정도의 여유(pad)를 두고 딱 멈춘다. */
+var FIXED_CAM_Y = H / 2;
+function camClampX(cx){
+  var vw = $stage.clientWidth;
+  if(!vw || !scale) return cx;
+  var visW = vw / scale;
   var pad = 26 / scale;
-  function axis(c, vis, full){
-    var half = vis / 2;
-    if(vis <= full + 2 * pad){
-      var a = half - pad, b = full - half + pad;
-      if(a > b) return (a + b) / 2;
-      return clamp(c, a, b);
-    }
-    /* 월드 전체가 화면에 들어옴: 빈 공간 안에서 밀고 당김 */
-    var lo = full - half, hi = half;
-    return clamp(c, lo, hi);
+  var half = visW / 2;
+  if(visW <= W + 2 * pad){
+    var a = half - pad, b = W - half + pad;
+    if(a > b) return (a + b) / 2;
+    return clamp(cx, a, b);
   }
-  return { x: axis(cx, visW, W), y: axis(cy, visH, H) };
+  /* 월드 전체가 화면에 들어옴: 빈 공간 안에서 밀고 당김 */
+  return clamp(cx, W - half, half);
 }
 
 function setWorldTransform(){
   var vw = $stage.clientWidth, vh = $stage.clientHeight;
-  $world.style.transform = 'translate3d(' + (vw / 2 - cam.x * scale).toFixed(1) + 'px,' + (vh / 2 - cam.y * scale).toFixed(1) + 'px,0) scale(' + scale.toFixed(4) + ')';
+  if(!vw || !vh) return;
+  cam.y = FIXED_CAM_Y;   /* 세로 고정: 어떤 경로로도 Y가 흔들리지 않는다 */
+  $world.style.transform = 'translate3d(' + (vw / 2 - cam.x * scale).toFixed(1) + 'px,' + (vh / 2 - FIXED_CAM_Y * scale).toFixed(1) + 'px,0) scale(' + scale.toFixed(4) + ')';
 }
 
 /* 아바타 추적 카메라 다시 켜기 (탭 이동·구역 선택·키보드 이동 시) */
@@ -2835,15 +2834,14 @@ function resumeFollow(){
 function applyFollowCam(dt, snap){
   if(atWide) return;
   var vw = $stage.clientWidth, vh = $stage.clientHeight;
-  var visW = vw / scale, visH = vh / scale;
+  if(!vw || !vh) return;
   var tx = av.x;
-  var ty = av.y + camShift * visH * 0.30;
-  var c = camClamp(tx, ty);
-  if(snap){ cam.x = c.x; cam.y = c.y; }
+  var c = camClampX(tx);
+  cam.y = FIXED_CAM_Y;
+  if(snap){ cam.x = c; }
   else {
     var k = 1 - Math.exp(-dt * 11);
-    cam.x += (c.x - cam.x) * k;
-    cam.y += (c.y - cam.y) * k;
+    cam.x += (c - cam.x) * k;
   }
   setWorldTransform();
 }
@@ -2919,22 +2917,19 @@ function tick(t){
   }
 
   if(!atWide){
-    var shiftTarget = panelZone ? 1 : 0;
-    camShift += (shiftTarget - camShift) * Math.min(1, dt * 10);
     if(panFollow){
       applyFollowCam(dt, false);
     } else if(panInertia && !(pan && pan.moved)){
-      /* 손을 뗀 뒤 관성으로 미끄러지듯 이동 */
+      /* 손을 뗀 뒤 좌우 관성으로만 미끄러지듯 이동 (세로 성분 없음) */
+      panVel.y = 0;
       var nx = cam.x + panVel.x * dt;
-      var ny = cam.y + panVel.y * dt;
-      var cc = camClamp(nx, ny);
-      if(cc.x !== nx) panVel.x = 0;
-      if(cc.y !== ny) panVel.y = 0;
-      cam.x = cc.x; cam.y = cc.y;
+      var cx = camClampX(nx);
+      if(cx !== nx) panVel.x = 0;
+      cam.x = cx; cam.y = FIXED_CAM_Y;
       var decay = Math.exp(-dt * 4.2);
-      panVel.x *= decay; panVel.y *= decay;
-      if(Math.sqrt(panVel.x * panVel.x + panVel.y * panVel.y) < 18){
-        panInertia = false; panVel.x = 0; panVel.y = 0;
+      panVel.x *= decay;
+      if(Math.abs(panVel.x) < 18){
+        panInertia = false; panVel.x = 0;
       }
       setWorldTransform();
     }
@@ -3014,7 +3009,7 @@ function bindEvents(){
     pan = {
       id: e.pointerId,
       sx: e.clientX, sy: e.clientY,
-      camX: cam.x, camY: cam.y,
+      camX: cam.x,
       lastX: e.clientX, lastY: e.clientY,
       lastT: (window.performance && performance.now ? performance.now() : Date.now()),
       vx: 0, vy: 0,
@@ -3027,7 +3022,10 @@ function bindEvents(){
     if(!pan || e.pointerId !== pan.id) return;
     var dx = e.clientX - pan.sx, dy = e.clientY - pan.sy;
     if(!pan.moved){
-      if(Math.sqrt(dx * dx + dy * dy) < PAN_SLOP) return;
+      /* 탭 vs 드래그: 가로·세로 총 이동량 9px 기준 (손떨림은 탭으로, 세로로 9px 넘게
+         스와이프하면 드래그로 처리해 클릭이 잘못 열리지 않게 하되 화면은 세로로 안 움직임) */
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if(dist < PAN_SLOP) return;
       pan.moved = true;
       if(atWide){ pan.blocked = true; return; }
       panFollow = false;
@@ -3040,14 +3038,13 @@ function bindEvents(){
     if(e.cancelable) e.preventDefault();
     var now = (window.performance && performance.now ? performance.now() : Date.now());
     var dtw = Math.max(1, now - pan.lastT) / 1000;
-    /* 손가락이 움직인 반대 방향으로 카메라가 움직이므로 카메라 속도(=-손가락 속도) */
+    /* 좌우(X)만 판다. 세로(dy)는 완전히 무시하고 카메라 높이는 고정. */
     var mdx = -(e.clientX - pan.lastX) / scale;
-    var mdy = -(e.clientY - pan.lastY) / scale;
     pan.vx = pan.vx * 0.55 + (mdx / dtw) * 0.45;
-    pan.vy = pan.vy * 0.55 + (mdy / dtw) * 0.45;
+    pan.vy = 0;
     pan.lastX = e.clientX; pan.lastY = e.clientY; pan.lastT = now;
-    var c = camClamp(pan.camX - dx / scale, pan.camY - dy / scale);
-    cam.x = c.x; cam.y = c.y;
+    cam.x = camClampX(pan.camX - dx / scale);
+    cam.y = FIXED_CAM_Y;
     setWorldTransform();
   }
 
@@ -3060,8 +3057,7 @@ function bindEvents(){
       $stage.classList.remove('dragging');
       suppressUntil = now + 420;
       if(!p.blocked && e.type === 'pointerup'){
-        var sp = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-        if(sp > 140){ panVel.x = p.vx; panVel.y = p.vy; panInertia = true; }
+        if(Math.abs(p.vx) > 140){ panVel.x = p.vx; panVel.y = 0; panInertia = true; }
       }
       return;
     }
