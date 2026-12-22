@@ -2,11 +2,11 @@
  * Network-first so updates always show promptly; falls back to the cached
  * app shell when the device is offline.
  */
-const CACHE = 'stagegrid-shell-v7';
+const CACHE = 'stagegrid-shell-v8';
 const SHELL = [
   './',
   './index.html',
-  './hq-panorama.jpg',
+  './hq-tower.jpg',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
