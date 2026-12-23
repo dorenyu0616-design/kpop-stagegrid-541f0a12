@@ -1,8 +1,12 @@
-/* K-POP STAGEGRID — service worker
+/* K-POP STAGEGRID — service worker (v5.4.3)
  * Network-first so updates always show promptly; falls back to the cached
  * app shell when the device is offline.
+ * v5.4.3: rooms/room-*.jpg and rooms/2f-walk/f001..f063.jpg are NOT precached at
+ * install (they are heavy); they use runtime network-first caching — fetched fresh
+ * whenever online and only served from cache if the request fails, then kept in
+ * the current cache for offline use. Old caches are deleted on activate.
  */
-const CACHE = 'stagegrid-shell-v12';
+const CACHE = 'stagegrid-shell-v13';
 const SHELL = [
   './',
   './index.html',
@@ -10,7 +14,11 @@ const SHELL = [
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
-  './apple-touch-icon.png'
+  './apple-touch-icon.png',
+  './intro-team.png',
+  './intro-k1.png',
+  './intro-k2.png',
+  './intro-k3.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -42,7 +50,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res && res.ok) {
+        if (res && res.ok && res.type === 'basic') {
           const copy = res.clone();
           caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
         }
